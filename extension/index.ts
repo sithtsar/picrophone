@@ -26,7 +26,7 @@ const CONFIG_VERSION = 2;
 // backend identifiers (WhisperKit model names, Qwen speaker ids) on our side,
 // so the on-disk config stays stable even if a backend renames things.
 const STT_ENGINES = ["whisper", "apple"] as const;
-const TTS_ENGINES = ["auto", "av", "say", "qwen"] as const;
+const TTS_ENGINES = ["auto", "av", "say", "qwen", "off"] as const;
 // Whisper model token -> WhisperKit model id passed to the binary.
 const WHISPER_MODELS = {
 	tiny: "tiny.en",
@@ -49,6 +49,8 @@ type QwenVoice = (typeof QWEN_SPEAKERS)[number];
 // ones can be added without disturbing the others.
 const ConfigSchema = Type.Object({
 	version: Type.Optional(Type.Number()),
+	// `sound: false` silences every cue (hum + chimes); voice is pure STT.
+	sound: Type.Optional(Type.Boolean()),
 	stt: Type.Object({
 		engine: StringEnum(STT_ENGINES),
 		whisper: Type.Object({ model: StringEnum(Object.keys(WHISPER_MODELS) as WhisperModel[]) }),
@@ -61,6 +63,7 @@ const ConfigSchema = Type.Object({
 type VoiceConfig = Omit<Static<typeof ConfigSchema>, "version">;
 
 const DEFAULT_CONFIG: VoiceConfig = {
+	sound: true,
 	stt: { engine: "whisper", whisper: { model: "base" } },
 	tts: { engine: "av", qwen: { voice: DEFAULT_QWEN_VOICE as QwenVoice } },
 };
@@ -227,12 +230,17 @@ export default function (pi: ExtensionAPI) {
 	// Cues provider (default: cross-platform baked WAVs). Resolved once; may be
 	// undefined on an unsupported host, so every call site is null-guarded.
 	const cues = registry.cues.default();
-	const playChime = (style?: CueStyle) => cues?.chime(style);
+	const soundOn = () => cfg.sound !== false;
+	const playChime = (style?: CueStyle) => {
+		if (!soundOn()) return;
+		cues?.chime(style);
+	};
 
 	// Resolve the TTS provider + speak options for the current engine setting.
 	// "qwen" -> qwen provider (Qwen3 speaker id); everything else -> system
 	// provider with the engine hint ("auto" | "av" | "say").
 	function speakNow(text: string, ctx: ExtensionContext): SpeakHandle | null {
+		if (cfg.tts.engine === "off") return null;
 		const id = cfg.tts.engine === "qwen" ? "qwen" : "system";
 		const prov = registry.tts.get(id);
 		if (isError(prov)) {
@@ -265,8 +273,36 @@ export default function (pi: ExtensionAPI) {
 	// Hum (thinking sound).
 	let humming: { kill: () => void } | null = null;
 
-	function engineInfo(): string {
-		return `(tts: ${cfg.tts.engine}, stt: ${cfg.stt.engine})`;
+	// Widget waveform: a scrolled ASCII wave that reacts to voice state. Runs
+	// only while voice is on; stopped on shutdown. Muted sits still.
+	let waveStep = 0;
+	let waveTimer: ReturnType<typeof setInterval> | null = null;
+	const WAVE_TICK_MS = 150;
+	const WAVES: Record<"listening" | "thinking" | "speaking" | "muted", { cycle: string; speed: number }> = {
+		listening: { cycle: "▁▂▃▄▅▆▇█▇▆▅▄▃", speed: 1 }, // slow sweep
+		thinking: { cycle: "▁▃▅▇█▇▅▃", speed: 2 }, // busy pulse
+		speaking: { cycle: "▂▄▆█▆▄", speed: 3 }, // fast bounce
+		muted: { cycle: "········", speed: 0 }, // flat, still
+	};
+
+	function waveFrame(wave: { cycle: string; speed: number }): string {
+		if (wave.speed === 0) return wave.cycle;
+		const i = (waveStep * wave.speed) % wave.cycle.length;
+		return wave.cycle.slice(i) + wave.cycle.slice(0, i);
+	}
+
+	function startWave(ctx: ExtensionContext) {
+		if (waveTimer) return;
+		waveTimer = setInterval(() => {
+			waveStep++;
+			updateWidget(ctx);
+		}, WAVE_TICK_MS);
+	}
+
+	function stopWave() {
+		if (!waveTimer) return;
+		clearInterval(waveTimer);
+		waveTimer = null;
 	}
 
 	// Single source of truth for the picrophone widget (above the editor). The
@@ -277,15 +313,12 @@ export default function (pi: ExtensionAPI) {
 
 	function renderWidget(): string[] {
 		if (state === "off") return [];
-		if (partial) return [`🎙  ${partial}`];
-		if (downloadMsg) return [`🎙  ${downloadMsg}`];
-		let base: string;
-		switch (state) {
-			case "thinking": base = "🎙  thinking"; break;
-			case "speaking": base = "🎙  speaking"; break;
-			default: base = micMuted ? "🔇  muted" : "🎙  on"; break;
-		}
-		return [`${base} ${engineInfo()}`];
+		if (partial) return [`▁▂▃▄▅▆▇█  ${partial}`];
+		if (downloadMsg) return [`▁▂▃▄▅▆▇█  ${downloadMsg}`];
+		const active = state === "listening" || state === "thinking" || state === "speaking";
+		const label = micMuted ? "muted" : state;
+		const wave = micMuted ? WAVES.muted : (active ? WAVES[state] : WAVES.listening);
+		return [`${waveFrame(wave)}  ${label}`];
 	}
 
 	function updateWidget(ctx: ExtensionContext) {
@@ -295,6 +328,8 @@ export default function (pi: ExtensionAPI) {
 	function setState(next: VoiceState, ctx: ExtensionContext) {
 		const prev = state;
 		state = next;
+		if (next === "off") stopWave();
+		else startWave(ctx);
 		updateWidget(ctx);
 		// Play a short earcon when we hand the turn back to the user (finished
 		// thinking/speaking). Fires within the TTS mute tail, so it isn't
@@ -569,7 +604,7 @@ export default function (pi: ExtensionAPI) {
 		generating = true;
 		streamedTurn = false;
 		setState("thinking", ctx);
-		if (!humming) humming = cues?.hum() ?? null;
+		if (soundOn() && !humming) humming = cues?.hum() ?? null;
 	});
 
 	// Stream read-aloud: as assistant text arrives, flush complete sentences into

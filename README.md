@@ -19,7 +19,8 @@ voice, and have its replies read back to you — fully on-device.
 - **Interrupt anytime:** say "stop" (or "shut up") to cut off a reply.
 - **Mute:** say "mute"/"unmute", or run `/mute`, to pause listening without
   leaving voice mode.
-- **Thinking sound:** a soft ambient tone plays while the agent works.
+- **Thinking sound:** a soft ambient tone plays while the agent works (set
+  `"sound": false` in the config for pure STT — no hum, no chimes).
 
 It ships as a toggleable pi extension backed by a small native helper.
 
@@ -38,7 +39,7 @@ Speech Recognition (for **Picrophone**). Now just talk:
 - Say **"stop"** (or "shut up") to cut off a reply.
 - Say **"mute"** / **"unmute"** (or run `/mute`) to pause/resume listening.
 - Run `/voice` again to switch to push-to-talk (review before Enter), and once
-  more to turn voice off. A soft chime means it's listening again.
+  more to turn voice off.
 
 To pin a version: `pi install npm:picrophone@0.8.1`. Remove with
 `pi remove npm:picrophone`.
@@ -71,8 +72,8 @@ yet. See **[docs/platforms.md](docs/platforms.md)**.
 
 **Toggle with `/voice`** — cycles: **off** → **auto** (sends on pause) →
 **push-to-talk** (fills the prompt box; press Enter to send) → **off**. The
-footer shows the state: `🎙 auto`, `🎙 push`, `🎙 thinking`, `🎙 speaking`,
-`🔇 muted`.
+footer shows an animated ASCII waveform that reacts to voice state (`listening`,
+`thinking`, `speaking`, `muted`).
 
 **Or ask the agent** — the extension registers a `voice_mode` tool, so you can
 just say/type "turn on voice mode".

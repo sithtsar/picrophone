@@ -15,6 +15,7 @@ sub-object per provider for that provider's own settings.
 ```json
 {
   "version": 2,
+  "sound": true,
   "stt": {
     "engine": "whisper",
     "whisper": { "model": "base" }
@@ -28,9 +29,10 @@ sub-object per provider for that provider's own settings.
 
 | Field | Values | Default | Notes |
 | --- | --- | --- | --- |
+| `sound` | `true` \| `false` | `true` | Cue sounds (thinking hum + turn chimes). `false` makes voice pure STT — no playback at all. |
 | `stt.engine` | `whisper` \| `apple` | `whisper` | Dictation back-end. |
 | `stt.whisper.model` | `tiny`, `base`, `small`, `large` | `base` | Used when `stt.engine` is `whisper`. Mapped to the WhisperKit model on our side. |
-| `tts.engine` | `auto` \| `av` \| `say` \| `qwen` | `av` | Read-aloud back-end. |
+| `tts.engine` | `auto` \| `av` \| `say` \| `qwen` \| `off` | `av` | Read-aloud back-end. `off` disables read-aloud (STT only). |
 | `tts.qwen.voice` | `ryan`, `aiden`, `serena`, `vivian`, `eric`, `dylan`, `sohee`, `ono-anna`, `uncle-fu` | `aiden` | Used when `tts.engine` is `qwen`. |
 
 See [engines](engines.md) for what each engine does.
